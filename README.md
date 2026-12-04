@@ -250,3 +250,19 @@ a sessão por conta própria, e o verificador do painel não aceita as chaves de
 <https://aistudio.google.com/apikey> e vai em **Edge Functions → Secrets** (nunca em `VITE_*`).
 Opcional: `GEMINI_MODEL` (padrão `gemini-3.8-flash`). Sem a chave, QR Code e XML funcionam e a
 opção de foto mostra uma mensagem explicando o que falta.
+
+## VPS (no lugar da Vercel)
+
+O app é estático: na VPS (a mesma do MeuMix), o Caddy só entrega a pasta `dist`, sem processo
+Node nem porta nova, num arquivo próprio (`/etc/caddy/sites/ardclicklist.caddy`) que não mexe
+nos outros sites. Instalar e atualizar é o mesmo comando, como usuário comum (não root):
+
+```bash
+CLICKLIST_HOST=compras.meumix.app.br bash /opt/ardclicklist/deploy/vps/setup.sh
+```
+
+Primeira vez: `sudo mkdir -p /opt/ardclicklist && sudo chown $USER: /opt/ardclicklist` e
+`git clone -b claude/youthful-bohr-39vhkx https://github.com/ardDiogo/arD-Clicklist.git /opt/ardclicklist`.
+O endereço precisa de HTTPS (câmera do leitor de QR e app instalável só funcionam assim): use um
+domínio com registro A para o IP da VPS. No Supabase → Authentication → URL Configuration, troque
+a Site URL e adicione `https://ENDERECO/**` em Redirect URLs.
