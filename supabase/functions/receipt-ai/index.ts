@@ -35,7 +35,7 @@ Extraia SOMENTE o que está impresso na imagem. Regras:
 - quantity: número (use ponto decimal). unit: UN, KG, L, PCT etc.
 - unit_price e total: valores da linha. discount: desconto da linha, se houver, senão 0.
 - ean: código de barras de 8 a 14 dígitos se aparecer na linha, senão null.
-- purchased_at: data/hora da emissão em ISO 8601 com fuso -03:00, se visível.
+- purchased_at: data/hora da emissão em ISO 8601 com fuso -03:00, se visível. No cupom brasileiro a data é DIA/MÊS/ANO: "05/12/26 10:35" = 2026-12-05T10:35:00-03:00 (5 de dezembro), nunca 12 de maio.
 - access_key: chave de acesso de 44 dígitos (somente dígitos), se visível.
 - store_cnpj: somente dígitos.
 - unreadable: true se a imagem não for um comprovante ou estiver ilegível.`
@@ -75,6 +75,33 @@ function toBase64(bytes: Uint8Array): string {
   const chunk = 0x8000
   for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
   return btoa(binary)
+}
+
+/**
+ * Corrige data com dia e mês trocados (cupom BR é DD/MM/AA). Usa o ano/mês da chave de
+ * acesso (posições 3–6 = AAMM) quando houver; senão escolhe a versão que cai nos últimos
+ * 6 meses (uma compra registrada agora não é de meses no futuro nem muito no passado).
+ */
+function fixPurchaseDate(iso: string | null, accessKey: string): string | null {
+  if (!iso || Number.isNaN(Date.parse(iso))) return null
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})(.*)$/)
+  if (!m) return iso
+  const [, y, mo, d, rest] = m as unknown as [string, string, string, string, string]
+  const swapped = Number(d) <= 12 && d !== mo ? `${y}-${d}-${mo}${rest}` : null
+  const candidates = [iso, swapped].filter((c): c is string => !!c && !Number.isNaN(Date.parse(c)))
+  if (accessKey.length === 44) {
+    const keyYear = `20${accessKey.slice(2, 4)}`
+    const keyMonth = accessKey.slice(4, 6)
+    const byKey = candidates.find((c) => c.slice(0, 4) === keyYear && c.slice(5, 7) === keyMonth)
+    if (byKey) return byKey
+  }
+  const now = Date.now()
+  const recent = (c: string) => {
+    const t = Date.parse(c)
+    return t <= now + 2 * 86_400_000 && t >= now - 183 * 86_400_000
+  }
+  if (recent(iso)) return iso
+  return candidates.find(recent) ?? iso
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -277,7 +304,7 @@ Deno.serve(async (req) => {
   return json({
     store_name: typeof parsed.store_name === 'string' ? parsed.store_name.slice(0, 160) : null,
     store_cnpj: cnpj.length === 14 ? cnpj : null,
-    purchased_at: typeof parsed.purchased_at === 'string' && !Number.isNaN(Date.parse(parsed.purchased_at)) ? parsed.purchased_at : null,
+    purchased_at: fixPurchaseDate(typeof parsed.purchased_at === 'string' ? parsed.purchased_at : null, key),
     access_key: key.length === 44 ? key : null,
     total: num(parsed.total),
     discount: num(parsed.discount),
