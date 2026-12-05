@@ -263,6 +263,7 @@ CLICKLIST_HOST=compras.meumix.app.br bash /opt/ardclicklist/deploy/vps/setup.sh
 
 Primeira vez: `sudo mkdir -p /opt/ardclicklist && sudo chown $USER: /opt/ardclicklist` e
 `git clone -b claude/youthful-bohr-39vhkx https://github.com/ardDiogo/arD-Clicklist.git /opt/ardclicklist`.
+O script também agenda uma consulta diária ao banco (cron `clicklist-ativo`): o Supabase gratuito pausa o projeto depois de ~7 dias sem uso.
 O endereço precisa de HTTPS (câmera do leitor de QR e app instalável só funcionam assim): use um
 domínio com registro A para o IP da VPS. No Supabase → Authentication → URL Configuration, troque
 a Site URL e adicione `https://ENDERECO/**` em Redirect URLs.
