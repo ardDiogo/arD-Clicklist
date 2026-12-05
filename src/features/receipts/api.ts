@@ -260,6 +260,11 @@ export async function renamePurchaseStore(id: string, storeName: string, applyTo
   )
 }
 
+/** Corrige a data da compra (também em confirmadas; o estoque não muda). */
+export async function setPurchaseDate(id: string, purchasedAt: string): Promise<void> {
+  unwrap(await supabase().rpc('set_purchase_date', { p_purchase_id: id, p_purchased_at: purchasedAt }))
+}
+
 /** Define quem fez a compra (membro da família) ou null. */
 export async function setPurchaseBuyer(id: string, userId: string | null): Promise<void> {
   unwrap(await supabase().rpc('set_purchase_buyer', { p_purchase_id: id, p_user_id: userId }))

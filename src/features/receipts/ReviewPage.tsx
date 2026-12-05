@@ -31,6 +31,7 @@ import {
   getPurchaseItems,
   signedFileUrl,
   renamePurchaseStore,
+  setPurchaseDate,
   setPurchaseBuyer,
   updatePurchaseItem,
 } from './api'
@@ -61,6 +62,7 @@ export function ReviewPage() {
   const [creatingFor, setCreatingFor] = useState<PurchaseItem | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [editingDate, setEditingDate] = useState(false)
   const [members, setMembers] = useState<Member[]>([])
 
   useEffect(() => {
@@ -135,9 +137,22 @@ export function ReviewPage() {
           {purchase.status === 'confirmed' && <Badge tone="accent">Confirmada</Badge>}
           {purchase.status === 'discarded' && <Badge>Descartada</Badge>}
         </div>
-        <p className="mt-1 text-[14px] text-fg-muted">
-          {formatDateTime(purchase.purchased_at ?? purchase.created_at)} · {SOURCE_LABEL[purchase.source]}
-          {purchase.total_amount !== null && ` · ${formatCurrency(purchase.total_amount)}`}
+        <p className="mt-1 flex flex-wrap items-center gap-x-1 text-[14px] text-fg-muted">
+          <span>{formatDateTime(purchase.purchased_at ?? purchase.created_at)}</span>
+          {can.edit(role) && purchase.status !== 'discarded' && (
+            <button
+              type="button"
+              aria-label="Corrigir data da compra"
+              onClick={() => setEditingDate(true)}
+              className="grid size-6 place-items-center rounded-md text-fg-subtle hover:bg-surface-muted hover:text-fg"
+            >
+              <Pencil className="size-3.5" />
+            </button>
+          )}
+          <span>
+            · {SOURCE_LABEL[purchase.source]}
+            {purchase.total_amount !== null && ` · ${formatCurrency(purchase.total_amount)}`}
+          </span>
         </p>
         <BuyerPicker
           purchase={purchase}
@@ -318,6 +333,23 @@ export function ReviewPage() {
             await reloadStock()
             await save(target, { household_product_id: newId, ignored: false })
             toast.show('Produto criado e associado')
+          }}
+        />
+      )}
+
+      {editingDate && (
+        <PurchaseDateDialog
+          current={purchase.purchased_at ?? purchase.created_at}
+          onClose={() => setEditingDate(false)}
+          onSave={async (iso) => {
+            try {
+              await setPurchaseDate(purchase.id, iso)
+              setEditingDate(false)
+              toast.show('Data da compra corrigida')
+              await load()
+            } catch (e) {
+              toast.error(toMessage(e))
+            }
           }}
         />
       )}
@@ -673,6 +705,55 @@ function OriginalFileLink({ path, mime }: { path: string; mime: string }) {
     >
       <FileImage className="size-3.5" /> {mime.startsWith('image/') ? 'Ver foto original' : 'Ver XML original'}
     </button>
+  )
+}
+
+/** "2026-12-05T13:35:00Z" → "2026-12-05T10:35" no horário de Brasília (para o input). */
+function toLocalInput(iso: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(iso))
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00'
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
+}
+
+function PurchaseDateDialog({ current, onClose, onSave }: { current: string; onClose: () => void; onSave: (iso: string) => Promise<void> }) {
+  const [value, setValue] = useState(() => toLocalInput(current))
+  const [maxValue] = useState(() => toLocalInput(new Date().toISOString()))
+  const [saving, setSaving] = useState(false)
+  return (
+    <Dialog open onClose={onClose} title="Data da compra">
+      <form
+        className="space-y-4"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (!value) return
+          setSaving(true)
+          // Horário de Brasília (sem horário de verão desde 2019)
+          await onSave(`${value}:00-03:00`)
+          setSaving(false)
+        }}
+      >
+        <TextField label="Data e hora" type="datetime-local" value={value} max={maxValue} onChange={(e) => setValue(e.target.value)} required />
+        <p className="text-[12px] text-fg-muted">
+          A data muda os relatórios (Financeiro, Inteligência, histórico de preços e a média da lista). O estoque não é alterado.
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>
+            Cancelar
+          </Button>
+          <Button type="submit" loading={saving}>
+            Salvar
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   )
 }
 
