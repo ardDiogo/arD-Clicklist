@@ -20,7 +20,7 @@ HOST="${CLICKLIST_HOST:-$(sed -n 's/^\([^#[:space:]][^[:space:]]*\)[[:space:]]*{
 [[ "$(id -u)" != 0 ]] || { echo "Rode como o seu usuário (ex.: su - diogo), não como root."; exit 1; }
 say() { printf '\n\033[1;33m==> %s\033[0m\n' "$*"; }
 
-say "1/4 Código"
+say "1/5 Código"
 if [[ ! -d "$APP/.git" ]]; then
   sudo mkdir -p "$APP" && sudo chown "$USER": "$APP"
   git clone -b "$BRANCH" https://github.com/ardDiogo/arD-Clicklist.git "$APP"
@@ -29,7 +29,7 @@ cd "$APP"
 git fetch -q origin "$BRANCH" && git checkout -q "$BRANCH" && git pull -q --ff-only origin "$BRANCH"
 echo "Versão: $(git log --oneline -1)"
 
-say "2/4 Dependências e build"
+say "2/5 Dependências e build"
 command -v node >/dev/null || { echo "Falta o Node.js (o setup do MeuMix instala)."; exit 1; }
 if [[ "$(sha256sum package-lock.json)" != "$(cat .deps-hash 2>/dev/null)" || ! -d node_modules ]]; then
   npm ci --no-audit --no-fund
@@ -47,7 +47,7 @@ fi
 rm -rf dist.old; [[ -d dist ]] && mv dist dist.old; mv dist.new dist; rm -rf dist.old
 chmod -R o+rX "$APP/dist"
 
-say "3/4 Caddy (só o arquivo do ClikList)"
+say "3/5 Caddy (só o arquivo do ClikList)"
 grep -qxF "import sites/*.caddy" /etc/caddy/Caddyfile ||
   { echo "O Caddyfile não tem 'import sites/*.caddy'. Rode antes: MEUMIX_HOST=meumix.app.br bash /opt/meumix/deploy/vps/caddy.sh"; exit 1; }
 TMP="$(mktemp)"
@@ -97,7 +97,23 @@ if ! caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile >/dev/null
 fi
 sudo systemctl reload caddy
 
-say "4/4 Conferindo"
+say "4/5 Rotina diária (o Supabase gratuito pausa o projeto depois de ~7 dias sem uso)"
+# Uma consulta leve por dia ao banco do app, com a chave pública (a mesma do navegador;
+# o RLS não deixa ler nada sem login, mas a consulta conta como uso e o projeto não pausa).
+SB_URL="$(sed -n "s/^const DEFAULT_SUPABASE_URL = '\(.*\)'$/\1/p" src/lib/env.ts)"
+SB_KEY="$(sed -n "s/^const DEFAULT_SUPABASE_PUBLISHABLE_KEY = '\(.*\)'$/\1/p" src/lib/env.ts)"
+if [[ -n "$SB_URL" && -n "$SB_KEY" ]]; then
+  PING="curl -s -o /dev/null -m 30 -H 'apikey: $SB_KEY' '$SB_URL/rest/v1/categories?select=id&limit=1'"
+  ( { crontab -l 2>/dev/null || true; } | { grep -v '# clicklist-ativo' || true; }
+    echo "43 10 * * * $PING # clicklist-ativo"
+  ) | crontab -
+  echo "Agendado: todo dia às 10:43 (horário da VPS)."
+  eval "curl -s -o /dev/null -w 'Teste agora: HTTP %{http_code}\n' -m 30 -H 'apikey: $SB_KEY' '$SB_URL/rest/v1/categories?select=id&limit=1'" || true
+else
+  echo "Não achei a URL/chave do Supabase em src/lib/env.ts; rotina não agendada."
+fi
+
+say "5/5 Conferindo"
 sleep 2
 if curl -fsS -o /dev/null --resolve "$HOST:443:127.0.0.1" "https://$HOST/" 2>/dev/null; then
   echo "Pronto: https://$HOST"
