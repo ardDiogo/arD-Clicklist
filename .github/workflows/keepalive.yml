@@ -33,6 +33,10 @@ jobs:
               "$URL/rest/v1/rpc/keepalive" || echo 000)
             echo "Tentativa $i: HTTP $CODE $(head -c 200 resp.txt)"
             if [ "$CODE" = "200" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+            if grep -q PGRST202 resp.txt; then
+              echo "::error::O banco respondeu, mas a função keepalive() não existe: rode a migration 20261129000100_keepalive.sql no SQL Editor."
+              exit 1
+            fi
             sleep 20
           done
           echo "ok=false" >> "$GITHUB_OUTPUT"
@@ -44,9 +48,13 @@ jobs:
             echo "::error::O banco não respondeu e falta o secret SUPABASE_ACCESS_TOKEN para reativar. Reative em supabase.com/dashboard."
             exit 1
           fi
-          STATUS=$(curl -s -m 30 -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            "https://api.supabase.com/v1/projects/$PROJECT_REF" | sed -n 's/.*"status":"\([A-Z_]*\)".*/\1/p')
-          echo "Status do projeto: ${STATUS:-desconhecido}"
+          HTTP=$(curl -s -o project.json -w '%{http_code}' -m 30 -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            "https://api.supabase.com/v1/projects/$PROJECT_REF")
+          STATUS=$(jq -r '.status // empty' project.json 2>/dev/null)
+          echo "API de gestão: HTTP $HTTP · status do projeto: ${STATUS:-desconhecido}"
+          if [ "$HTTP" = "401" ] || [ "$HTTP" = "403" ]; then
+            echo "::error::O token SUPABASE_ACCESS_TOKEN não foi aceito (expirado ou sem permissão). Gere outro em supabase.com/dashboard/account/tokens e atualize o secret."
+          fi
           if [ "$STATUS" = "INACTIVE" ] || [ "$STATUS" = "PAUSED" ]; then
             curl -s -m 60 -X POST -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
               "https://api.supabase.com/v1/projects/$PROJECT_REF/restore" -w '\nRestore: HTTP %{http_code}\n'
